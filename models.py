@@ -171,6 +171,25 @@ class TransactionBase(BaseModel):
     )
 
 
+def validate_xrpl_amount(v: Any) -> Any:
+    """Reusable validator for XRPL transaction amounts (XRP drops, IOU objects, or MPT objects)."""
+    if isinstance(v, str):
+        if not v.isdigit():
+            raise ValueError("XRP amount must be numeric string (drops)")
+        if len(v) > 18:
+            raise ValueError("XRP amount exceeds maximum supply")
+        return v
+    elif isinstance(v, dict):
+        if "mpt_issuance_id" in v:
+            if "amount" not in v:
+                raise ValueError("MPT amount requires 'amount' field")
+        elif "currency" in v and "issuer" in v:
+            if "value" not in v:
+                raise ValueError("IOU amount requires 'currency', 'issuer', and 'value'")
+        return v
+    return v
+
+
 class EscrowCreate(TransactionBase):
     """EscrowCreate transaction with strict validation."""
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -201,25 +220,7 @@ class EscrowCreate(TransactionBase):
     @classmethod
     def validate_amount(cls, v):
         """Validate that Amount is properly formatted."""
-        if isinstance(v, str):
-            # XRP drops - must be numeric string
-            if not v.isdigit():
-                raise ValueError("XRP amount must be numeric string (drops)")
-            if len(v) > 18:
-                raise ValueError("XRP amount exceeds maximum supply")
-            return v
-        elif isinstance(v, dict):
-            # IOU or MPT - validate structure
-            if "mpt_issuance_id" in v:
-                # MPT amount
-                if not ("amount" in v):
-                    raise ValueError("MPT amount requires 'amount' field")
-            elif "currency" in v and "issuer" in v:
-                # IOU amount
-                if not ("value" in v):
-                    raise ValueError("IOU amount requires 'currency', 'issuer', and 'value'")
-            return v
-        return v
+        return validate_xrpl_amount(v)
 
 
 class EscrowFinish(TransactionBase):
@@ -271,21 +272,7 @@ class Payment(TransactionBase):
     @classmethod
     def validate_amount(cls, v):
         """Validate amount format."""
-        if isinstance(v, str):
-            if not v.isdigit():
-                raise ValueError("XRP amount must be numeric string")
-            if len(v) > 18:
-                raise ValueError("Amount exceeds maximum")
-            return v
-        elif isinstance(v, dict):
-            if "mpt_issuance_id" in v:
-                if "amount" not in v:
-                    raise ValueError("MPT requires 'amount' field")
-            elif "currency" in v and "issuer" in v:
-                if "value" not in v:
-                    raise ValueError("IOU requires 'currency', 'issuer', 'value'")
-            return v
-        return v
+        return validate_xrpl_amount(v)
 
 
 class TrustSet(TransactionBase):
