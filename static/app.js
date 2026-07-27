@@ -735,7 +735,7 @@ function getFieldDescription(key) {
     'ACCOUNT': 'The XRPL address (r-address) of the account initiating the transaction.',
     'DESTINATION': 'The XRPL address (r-address) receiving the funds.',
     'DESTINATION_TAG': 'An optional integer tag used to identify the recipient.',
-    'AMOUNT': 'The amount of XRP (in drops) or the token object to be escrowed/sent.',
+    'AMOUNT': 'The amount of XRP or the token object to be escrowed/sent.',
     'CONDITION': 'A PREIMAGE-SHA-256 crypto-condition that must be fulfilled to release the escrow.',
     'FINISH_AFTER': 'A timestamp (in XRPL Epoch seconds) indicating when the escrow can be claimed.',
     'CANCEL_AFTER': 'A timestamp (in XRPL Epoch seconds) after which the escrow can be cancelled and returned.',
@@ -1126,22 +1126,55 @@ function renderFields() {
       const xrpGroup = document.createElement('div');
       xrpGroup.className = 'xrp-group';
       const xrpInput = document.createElement('input');
-      xrpInput.type = 'number';
+      xrpInput.type = 'text';
       xrpInput.className = 'form-control';
-      xrpInput.placeholder = 'Amount in drops (e.g., 1000000 for 1 XRP)';
+      xrpInput.placeholder = 'Amount in XRP (e.g., 10 or 1,000)';
       xrpGroup.appendChild(xrpInput);
 
-      const xrpHelp = document.createElement('small');
-      xrpHelp.className = 'text-info d-block mt-1 fw-semibold';
-      xrpGroup.appendChild(xrpHelp);
-
-      xrpInput.addEventListener('input', () => {
-        const val = parseFloat(xrpInput.value);
-        if (!isNaN(val) && val > 0) {
-          xrpHelp.textContent = `Equivalent to: ${(val / 1000000).toLocaleString(undefined, {maximumFractionDigits: 6})} XRP`;
-        } else {
-          xrpHelp.textContent = '';
+      const formatXrpInputDisplay = (valStr) => {
+        if (!valStr) return '';
+        const clean = valStr.replace(/[^0-9.]/g, '');
+        const parts = clean.split('.');
+        if (parts.length > 2) {
+          parts[1] = parts.slice(1).join('');
         }
+        let intPart = parts[0];
+        if (intPart) {
+          intPart = parseInt(intPart, 10).toLocaleString('en-US');
+        } else if (clean.startsWith('.')) {
+          intPart = '0';
+        }
+        if (parts.length > 1) {
+          return intPart + '.' + parts[1];
+        }
+        return intPart;
+      };
+
+      const updateXrpSync = () => {
+        const rawVal = xrpInput.value.replace(/,/g, '').trim();
+        const xrpVal = parseFloat(rawVal);
+        if (!isNaN(xrpVal) && xrpVal > 0) {
+          const drops = Math.round(xrpVal * 1000000);
+          hiddenInput.value = String(drops);
+        } else {
+          hiddenInput.value = '';
+        }
+      };
+
+      xrpInput.addEventListener('input', (e) => {
+        const cursorPos = xrpInput.selectionStart;
+        const oldLen = xrpInput.value.length;
+        
+        const formatted = formatXrpInputDisplay(xrpInput.value);
+        xrpInput.value = formatted;
+        
+        const newLen = xrpInput.value.length;
+        if (document.activeElement === xrpInput && cursorPos !== null) {
+          const newPos = Math.max(0, cursorPos + (newLen - oldLen));
+          try { xrpInput.setSelectionRange(newPos, newPos); } catch (err) {}
+        }
+        
+        updateXrpSync();
       });
 
       const presetsDiv = document.createElement('div');
@@ -1152,9 +1185,9 @@ function renderFields() {
         btn.className = 'btn btn-sm btn-outline-secondary px-3 py-1';
         btn.textContent = `${p} XRP`;
         btn.addEventListener('click', () => {
-          xrpInput.value = p * 1000000;
-          xrpInput.dispatchEvent(new Event('input'));
-          xrpInput.dispatchEvent(new Event('blur'));
+          xrpInput.value = formatXrpInputDisplay(String(p));
+          xrpInput.dispatchEvent(new Event('input', { bubbles: true }));
+          xrpInput.dispatchEvent(new Event('blur', { bubbles: true }));
         });
         presetsDiv.appendChild(btn);
       });
@@ -1359,7 +1392,13 @@ function renderFields() {
 
       const syncAmount = () => {
         if (typeSelect.value === 'XRP') {
-          hiddenInput.value = xrpInput.value.trim();
+          const rawVal = xrpInput.value.replace(/,/g, '').trim();
+          const xrpVal = parseFloat(rawVal);
+          if (!isNaN(xrpVal) && xrpVal > 0) {
+            hiddenInput.value = String(Math.round(xrpVal * 1000000));
+          } else {
+            hiddenInput.value = '';
+          }
         } else if (typeSelect.value === 'TOKEN') {
           const val = tokenValInput.value.trim();
           const cur = formatCurrencyCode(tokenCurInput.value.trim()); // Enforce XRPL format immediately
@@ -1423,7 +1462,9 @@ function renderFields() {
           }
           // Validate XRP amount
           else if (inp === xrpInput && inp.value.trim()) {
-            if (/^\d+$/.test(inp.value.trim()) && parseInt(inp.value) > 0) {
+            const rawVal = inp.value.replace(/,/g, '').trim();
+            const numVal = parseFloat(rawVal);
+            if (!isNaN(numVal) && numVal > 0) {
               inp.classList.add('is-valid');
               showValidCheck(inp);
             }
@@ -1451,15 +1492,17 @@ function renderFields() {
         
         inp.addEventListener('blur', () => {
           if (typeSelect.value === 'XRP') {
-            if (!xrpInput.value.trim()) {
+            const rawVal = xrpInput.value.replace(/,/g, '').trim();
+            const numVal = parseFloat(rawVal);
+            if (!rawVal) {
               xrpInput.classList.add('is-invalid');
               setFieldError(xrpInput, 'Amount is required.');
-            } else if (/^\d+$/.test(xrpInput.value.trim()) && parseInt(xrpInput.value) > 0) {
+            } else if (!isNaN(numVal) && numVal > 0) {
               xrpInput.classList.add('is-valid');
               showValidCheck(xrpInput);
             } else {
               xrpInput.classList.add('is-invalid');
-              setFieldError(xrpInput, 'Amount must be a positive integer (drops).');
+              setFieldError(xrpInput, 'Amount must be a positive number in XRP.');
             }
           } else if (typeSelect.value === 'TOKEN') {
             [tokenValInput, tokenCurInput, tokenIssInput].forEach(ti => {
