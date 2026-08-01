@@ -517,6 +517,9 @@ def _query_account_info(account: str) -> dict:
                 raise HTTPException(status_code=400, detail=f"Account info error: {err_msg}")
             return result.get("account_data", {})
         raise HTTPException(status_code=r.status_code, detail="XRPL node account_info request failed.")
+    except HTTPException:
+        # Preserve the intended status code (400/502/...) instead of masking it as a 500.
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -554,42 +557,11 @@ def check_issuer_status(request: Request, account: str):
         raise HTTPException(status_code=400, detail="Invalid account address format. Must be a valid XRPL r-address with a correct checksum.")
     account_data = _query_account_info(account)
     flags = account_data.get("Flags", 0)
-    
-    rpc_req = {"method": "account_info", "params": [{"account": account, "ledger_index": "validated"}]}
-    try:
-        r = session.post(XRPL_RPC, json=rpc_req, timeout=10)
-        if r.status_code == 200:
-            try:
-                info = r.json()
-            except ValueError:
-                raise HTTPException(status_code=502, detail="Invalid JSON response received from XRPL node.")
-            result = info.get("result", {})
-            if "error" in result:
-                err_msg = result.get('error_message', result.get('error'))
-                if result.get('error') == 'actNotFound':
-                    err_msg = "Account not found. (Network mismatch: check if you are using a Mainnet token on a Testnet RPC, or if the address is unfunded.)"
-                elif result.get('error') in ('actMalformed', 'accountMalformed'):
-                    err_msg = "Account malformed. The address contains invalid characters, a typo, or a bad checksum. Please verify the r-address."
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Account info error: {err_msg}"
-                )
-            
-            account_data = result.get("account_data", {})
-            flags = account_data.get("Flags", 0)
-            
-            LSF_ALLOW_TRUSTLINE_LOCKING = 0x40000000  # Corrected bitmask based on final TokenEscrow spec (0x40000000 / 1073741824)
-            escrows_enabled = bool(int(flags) & LSF_ALLOW_TRUSTLINE_LOCKING)
-            
-            return {"account": account, "escrows_enabled": escrows_enabled}
-        else:
-            raise HTTPException(status_code=r.status_code, detail="XRPL node account_info request failed.")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+
     # asfAllowTrustLineLocking flag (introduced in the TokenEscrow amendment)
     LSF_ALLOW_TRUSTLINE_LOCKING = 0x40000000
     escrows_enabled = bool(int(flags) & LSF_ALLOW_TRUSTLINE_LOCKING)
-    
+
     return {"account": account, "escrows_enabled": escrows_enabled}
 
 
@@ -610,10 +582,10 @@ def get_account_info(request: Request, account: str):
             return res.get("account_data", {})
         else:
             raise HTTPException(status_code=r.status_code, detail="XRPL node account_info request failed.")
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-    account_data = _query_account_info(account)
-    return account_data
 
 
 @app.get("/xumm/history")
@@ -1034,8 +1006,6 @@ def get_ledger_time(request: Request):
             return {"network_time": close_time}
         else:
             raise HTTPException(status_code=r.status_code, detail="XRPL node ledger request failed.")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
